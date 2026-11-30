@@ -11,6 +11,7 @@ from bot.pricing import (
     TEST_PRICE_STARS,
     TEST_QUESTIONS,
 )
+from bot.lyceums import LYCEUMS, get_lyceum_title
 
 remove_keyboard = ReplyKeyboardRemove()
 
@@ -90,15 +91,27 @@ def user_main_menu(lang: str = "ru") -> ReplyKeyboardMarkup:
 
 def profile_keyboard(lang: str = "ru") -> InlineKeyboardMarkup:
     labels = {
-        "ru": ("🌐 Изменить язык", "🔙 Назад"),
-        "uz": ("🌐 Tilni o'zgartirish", "🔙 Orqaga"),
-        "en": ("🌐 Change language", "🔙 Back"),
+        "ru": ("🎓 Изменить лицей", "🌐 Изменить язык", "🔙 Назад"),
+        "uz": ("🎓 Litseyni o'zgartirish", "🌐 Tilni o'zgartirish", "🔙 Orqaga"),
+        "en": ("🎓 Change lyceum", "🌐 Change language", "🔙 Back"),
     }
-    language_label, back_label = labels.get(lang, labels["ru"])
+    lyceum_label, language_label, back_label = labels.get(lang, labels["ru"])
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=lyceum_label, callback_data="user:lyceum")],
         [InlineKeyboardButton(text=language_label, callback_data="user:language")],
         [InlineKeyboardButton(text=back_label, callback_data="user:main")],
     ])
+
+
+def lyceum_keyboard(lang: str = "ru", selected: str | None = None) -> InlineKeyboardMarkup:
+    buttons = []
+    for key in LYCEUMS:
+        title = get_lyceum_title(key, lang)
+        if key == selected:
+            title = f"✅ {title}"
+        buttons.append(InlineKeyboardButton(text=title, callback_data=f"lyceum:{key}"))
+    rows = [buttons[index:index + 2] for index in range(0, len(buttons), 2)]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def result_questions_keyboard(
