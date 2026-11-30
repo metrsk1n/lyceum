@@ -94,6 +94,8 @@ async def init_db() -> None:
                 first_name  TEXT,
                 language    TEXT NOT NULL DEFAULT 'ru',
                 language_selected INTEGER NOT NULL DEFAULT 1,
+                target_lyceum TEXT NOT NULL DEFAULT 'undecided',
+                onboarding_complete INTEGER NOT NULL DEFAULT 1,
                 is_banned   INTEGER NOT NULL DEFAULT 0,
                 created_at  TEXT NOT NULL DEFAULT (datetime('now'))
             );
@@ -142,6 +144,11 @@ async def init_db() -> None:
                 solved_at   TEXT NOT NULL DEFAULT (datetime('now')),
                 PRIMARY KEY (user_id, question_id)
             );
+
+            CREATE INDEX IF NOT EXISTS idx_questions_subject_language_active
+                ON questions(subject, language, is_active);
+            CREATE INDEX IF NOT EXISTS idx_question_history_user_subject_question
+                ON user_question_history(user_id, subject, question_id);
 
             CREATE TABLE IF NOT EXISTS payments (
                 id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -233,6 +240,14 @@ async def init_db() -> None:
         if "language_selected" not in user_columns:
             await conn.execute(
                 "ALTER TABLE users ADD COLUMN language_selected INTEGER NOT NULL DEFAULT 1"
+            )
+        if "target_lyceum" not in user_columns:
+            await conn.execute(
+                "ALTER TABLE users ADD COLUMN target_lyceum TEXT NOT NULL DEFAULT 'undecided'"
+            )
+        if "onboarding_complete" not in user_columns:
+            await conn.execute(
+                "ALTER TABLE users ADD COLUMN onboarding_complete INTEGER NOT NULL DEFAULT 1"
             )
         await conn.execute("UPDATE users SET language='ru' WHERE language='en'")
         if "is_banned" not in user_columns:
@@ -344,8 +359,9 @@ async def get_or_create_user(user_id: int, first_name: str | None, username: str
         row = await _one(conn, "SELECT * FROM users WHERE id=?", (user_id,))
         if row is None:
             await conn.execute(
-                "INSERT INTO users (id, username, first_name, language, language_selected) "
-                "VALUES (?,?,?,?,0)",
+                "INSERT INTO users "
+                "(id, username, first_name, language, language_selected, onboarding_complete) "
+                "VALUES (?,?,?,?,0,0)",
                 (user_id, username, first_name, settings.default_language),
             )
             await conn.commit()
@@ -375,6 +391,15 @@ async def set_user_language(user_id: int, language: str) -> None:
         await conn.execute(
             "UPDATE users SET language=?, language_selected=1 WHERE id=?",
             (language, user_id),
+        )
+        await conn.commit()
+
+
+async def set_user_lyceum(user_id: int, lyceum: str) -> None:
+    async with _db() as conn:
+        await conn.execute(
+            "UPDATE users SET target_lyceum=?, onboarding_complete=1 WHERE id=?",
+            (lyceum, user_id),
         )
         await conn.commit()
 
@@ -504,6 +529,30 @@ def _parse_question(row: aiosqlite.Row) -> dict:
     return q
 
 
+async def _select_random_question_rows(
+    conn: aiosqlite.Connection,
+    where_clause: str,
+    params: tuple,
+    amount: int,
+) -> list[aiosqlite.Row]:
+    if amount <= 0:
+        return await _all(
+            conn,
+            f"SELECT * FROM questions WHERE {where_clause}",
+            params,
+        )
+
+    rows = await _all(
+        conn,
+        "SELECT * FROM questions WHERE id IN ("
+        f"SELECT id FROM questions WHERE {where_clause} "
+        "ORDER BY RANDOM() LIMIT ?)",
+        (*params, amount),
+    )
+    random.shuffle(rows)
+    return rows
+
+
 async def get_random_questions(subject: str, language: str, amount: int) -> list[dict]:
     async with _db() as conn:
         rows = await _all(conn, "SELECT * FROM questions WHERE subject=? AND language=? AND is_active=1", (subject, language))
@@ -523,18 +572,20 @@ async def get_unresolved_questions(user_id: int, subject: str, language: str, am
         subject_placeholders = ",".join("?" for _ in subject_values)
         subject_filter = f"subject IN ({subject_placeholders})"
 
-        rows = await _all(
+        rows = await _select_random_question_rows(
             conn,
-            f"SELECT * FROM questions WHERE {subject_filter} AND language=? AND is_active=1 "
+            f"{subject_filter} AND language=? AND is_active=1 "
             "AND id NOT IN (SELECT question_id FROM user_question_history WHERE user_id=? AND subject=?)",
             (*subject_values, language, user_id, subject),
+            amount,
         )
         if not rows:
-            rows = await _all(
+            rows = await _select_random_question_rows(
                 conn,
-                f"SELECT * FROM questions WHERE {subject_filter} AND is_active=1 "
+                f"{subject_filter} AND is_active=1 "
                 "AND id NOT IN (SELECT question_id FROM user_question_history WHERE user_id=? AND subject=?)",
                 (*subject_values, user_id, subject),
+                amount,
             )
 
         if not rows:
@@ -542,20 +593,24 @@ async def get_unresolved_questions(user_id: int, subject: str, language: str, am
                 "DELETE FROM user_question_history WHERE user_id=? AND subject=?",
                 (user_id, subject),
             )
-            rows = await _all(
+            rows = await _select_random_question_rows(
                 conn,
-                f"SELECT * FROM questions WHERE {subject_filter} AND language=? AND is_active=1",
+                f"{subject_filter} AND language=? AND is_active=1",
                 (*subject_values, language),
+                amount,
             )
             if not rows:
-                rows = await _all(
+                rows = await _select_random_question_rows(
                     conn,
-                    f"SELECT * FROM questions WHERE {subject_filter} AND is_active=1",
+                    f"{subject_filter} AND is_active=1",
                     tuple(subject_values),
+                    amount,
                 )
             await conn.commit()
 
         pool = [_parse_question(row) for row in rows]
+        if amount > 0:
+            return pool
         return random.sample(pool, min(amount, len(pool)))
 
 
