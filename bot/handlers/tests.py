@@ -16,6 +16,7 @@ import database as db
 from bot.keyboards import answer_keyboard, result_questions_keyboard, test_size_keyboard
 from bot.subscriptions import premium_presentation
 from bot.locale import t
+from bot.lyceums import calculate_dtm_score, get_dtm_goal
 from bot.pricing import (
     EXPLANATION_PRICE_STARS,
     FULL_MOCK_SUBJECTS,
@@ -183,7 +184,6 @@ async def start_free_mock(callback: CallbackQuery, state: FSMContext) -> None:
                 "correct": [item["correct_option_index"]],
                 "explanation": item["explanation_uz"] if use_uzbek else item["explanation"],
             })
-    random.shuffle(questions)
     if not await db.consume_free_full_mock_credit(callback.from_user.id):
         await callback.answer(t(lang, "free_mock_not_found"), show_alert=True)
         return
@@ -398,6 +398,34 @@ async def _finish_test(callback: CallbackQuery, state: FSMContext, data: dict, a
             else t(lang, "answer_wrong", answer=answer["correct_letter"])
         )
         lines.append(f"{index + 1}. {answer['selected_letter']} — {status}")
+    if subject == "full_mock":
+        dtm_score = calculate_dtm_score(answers)
+        lines.extend(["", t(lang, "dtm_score", score=f"{dtm_score:.1f}")])
+        user = await db.get_or_create_user(
+            callback.from_user.id,
+            callback.from_user.first_name,
+            callback.from_user.username,
+        )
+        goal = get_dtm_goal(dtm_score, user["target_lyceum"], lang)
+        if goal:
+            if goal.reached:
+                goal_message = t(
+                    lang,
+                    "dtm_goal_reached",
+                    lyceum=goal.lyceum,
+                    language=goal.language,
+                    target=f"{goal.target:.1f}",
+                )
+            else:
+                goal_message = t(
+                    lang,
+                    "dtm_goal_progress",
+                    lyceum=goal.lyceum,
+                    language=goal.language,
+                    target=f"{goal.target:.1f}",
+                    remaining=f"{goal.remaining:.1f}",
+                )
+            lines.append(goal_message)
     lines.extend(["", t(lang, "result_review_prompt")])
 
     if await db.user_has_active_subscription(callback.from_user.id):

@@ -9,6 +9,7 @@ import database as db
 from bot.keyboards import (
     free_full_mock_keyboard,
     language_keyboard,
+    lyceum_keyboard,
     more_keyboard,
     profile_keyboard,
     promo_back_keyboard,
@@ -17,6 +18,12 @@ from bot.keyboards import (
 )
 from bot.subscriptions import premium_presentation
 from bot.locale import t
+from bot.lyceums import (
+    LYCEUMS,
+    calculate_dtm_score,
+    get_dtm_goal,
+    get_lyceum_title,
+)
 from bot.states import PromoFlow
 
 router = Router()
@@ -96,6 +103,12 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
             reply_markup=language_keyboard(),
         )
         return
+    if not user["onboarding_complete"]:
+        await message.answer(
+            t(lang, "choose_lyceum"),
+            reply_markup=lyceum_keyboard(lang, user["target_lyceum"]),
+        )
+        return
     await message.answer(t(lang, "start"), reply_markup=user_main_menu(lang))
 
 
@@ -128,11 +141,17 @@ async def user_main(callback: CallbackQuery, state: FSMContext) -> None:
 @router.callback_query(F.data == "user:profile")
 async def user_profile(callback: CallbackQuery) -> None:
     lang = await _lang(callback.from_user.id)
-    stats = await db.get_user_stats(callback.from_user.id)
-    has_sub = await db.user_has_active_subscription(callback.from_user.id)
-    mistakes = await db.get_user_mistake_count(callback.from_user.id)
+    profile_text = await _profile_text(callback.from_user.id, lang)
+    await callback.message.edit_text(profile_text, reply_markup=profile_keyboard(lang))
+    await callback.answer()
 
-    profile_text = t(
+
+async def _profile_text(user_id: int, lang: str) -> str:
+    stats = await db.get_user_stats(user_id)
+    has_sub = await db.user_has_active_subscription(user_id)
+    mistakes = await db.get_user_mistake_count(user_id)
+    user = await db.get_or_create_user(user_id, None, None)
+    return t(
         lang,
         "profile",
         tests=stats["total_tests"],
@@ -140,9 +159,8 @@ async def user_profile(callback: CallbackQuery) -> None:
         accuracy=stats["accuracy"],
         subscription=t(lang, "subscription_active" if has_sub else "subscription_inactive"),
         mistakes=mistakes,
+        lyceum=get_lyceum_title(user["target_lyceum"], lang),
     )
-    await callback.message.edit_text(profile_text, reply_markup=profile_keyboard(lang))
-    await callback.answer()
 
 
 @router.callback_query(F.data == "user:start_test")
@@ -180,6 +198,50 @@ async def user_profile_language(callback: CallbackQuery, state: FSMContext) -> N
         t(lang, "choose_language"),
         reply_markup=language_keyboard(),
     )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "user:lyceum")
+async def user_profile_lyceum(callback: CallbackQuery) -> None:
+    lang = await _lang(callback.from_user.id)
+    user = await db.get_or_create_user(
+        callback.from_user.id,
+        callback.from_user.first_name,
+        callback.from_user.username,
+    )
+    await callback.message.edit_text(
+        t(lang, "choose_lyceum"),
+        reply_markup=lyceum_keyboard(lang, user["target_lyceum"]),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("lyceum:"))
+async def set_lyceum(callback: CallbackQuery) -> None:
+    lyceum = callback.data.split(":", 1)[1]
+    lang = await _lang(callback.from_user.id)
+    if lyceum not in LYCEUMS:
+        await callback.answer(t(lang, "lyceum_invalid"), show_alert=True)
+        return
+
+    user = await db.get_or_create_user(
+        callback.from_user.id,
+        callback.from_user.first_name,
+        callback.from_user.username,
+    )
+    is_registration = not user["onboarding_complete"]
+    await db.set_user_lyceum(callback.from_user.id, lyceum)
+
+    if is_registration:
+        await callback.message.edit_text(
+            t(lang, "lyceum_set", lyceum=get_lyceum_title(lyceum, lang))
+        )
+        await callback.message.answer(t(lang, "start"), reply_markup=user_main_menu(lang))
+    else:
+        await callback.message.edit_text(
+            await _profile_text(callback.from_user.id, lang),
+            reply_markup=profile_keyboard(lang),
+        )
     await callback.answer()
 
 
@@ -327,18 +389,7 @@ async def handle_user_menu_button(message: Message, state: FSMContext) -> None:
     action = USER_MENU_ACTIONS[message.text]
 
     if action == "profile":
-        stats = await db.get_user_stats(user_id)
-        has_sub = await db.user_has_active_subscription(user_id)
-        mistakes = await db.get_user_mistake_count(user_id)
-        text = t(
-            lang,
-            "profile",
-            tests=stats["total_tests"],
-            correct=stats["correct"],
-            accuracy=stats["accuracy"],
-            subscription=t(lang, "subscription_active" if has_sub else "subscription_inactive"),
-            mistakes=mistakes,
-        )
+        text = await _profile_text(user_id, lang)
         await message.answer(text, reply_markup=profile_keyboard(lang))
     elif action == "test":
         subjects = await db.get_subjects()
@@ -481,6 +532,25 @@ async def show_history_result(callback: CallbackQuery) -> None:
                 total=result["total"],
             )
         )
+    elif result["subject"] == "full_mock":
+        dtm_score = calculate_dtm_score(result["answers"])
+        lines.append(t(lang, "dtm_score", score=f"{dtm_score:.1f}"))
+        user = await db.get_or_create_user(
+            callback.from_user.id,
+            callback.from_user.first_name,
+            callback.from_user.username,
+        )
+        goal = get_dtm_goal(dtm_score, user["target_lyceum"], lang)
+        if goal:
+            goal_key = "dtm_goal_reached" if goal.reached else "dtm_goal_progress"
+            goal_values = {
+                "lyceum": goal.lyceum,
+                "language": goal.language,
+                "target": f"{goal.target:.1f}",
+            }
+            if not goal.reached:
+                goal_values["remaining"] = f"{goal.remaining:.1f}"
+            lines.append(t(lang, goal_key, **goal_values))
     for index, answer in enumerate(result["answers"], start=1):
         selected_letter = answer.get("selected_letter", "")
         if not selected_letter:
@@ -543,7 +613,18 @@ async def set_language(callback: CallbackQuery, state: FSMContext) -> None:
     await db.set_user_language(callback.from_user.id, lang)
     await callback.message.edit_text(t(lang, "language_set"))
     await callback.answer(t(lang, "language_set"))
-    await callback.message.answer(t(lang, "start"), reply_markup=user_main_menu(lang))
+    user = await db.get_or_create_user(
+        callback.from_user.id,
+        callback.from_user.first_name,
+        callback.from_user.username,
+    )
+    if not user["onboarding_complete"]:
+        await callback.message.answer(
+            t(lang, "choose_lyceum"),
+            reply_markup=lyceum_keyboard(lang, user["target_lyceum"]),
+        )
+    else:
+        await callback.message.answer(t(lang, "start"), reply_markup=user_main_menu(lang))
 
 
 # ─── Help ─────────────────────────────────────────────────────────────────────
