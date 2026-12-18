@@ -301,6 +301,7 @@ async def init_db() -> None:
             ("mathematics", "Математика"),
             ("english",     "Английский"),
             ("iq",          "IQ"),
+            ("ogp",         "ОГП"),
         ]
         # Upsert canonical subjects
         for slug, title in canonical:
