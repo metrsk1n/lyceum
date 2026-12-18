@@ -78,9 +78,11 @@ async def _test_choice_keyboard(user_id: int, lang: str) -> InlineKeyboardMarkup
         (result for result in results if result.get("status") == "in_progress"),
         None,
     )
+    active_slugs = {item["slug"] for item in await db.get_subjects()}
     return test_choice_keyboard(
         lang,
         resume_session_id=unfinished["id"] if unfinished else None,
+        active_slugs=active_slugs,
     )
 
 
@@ -424,6 +426,7 @@ async def handle_user_menu_button(message: Message, state: FSMContext) -> None:
             "mathematics": {"ru": "Математика", "en": "Mathematics", "uz": "Matematika"}.get(lang, "Matematika"),
             "english": {"ru": "Английский", "en": "English", "uz": "Ingliz tili"}.get(lang, "Английский"),
             "iq": "IQ",
+            "ogp": {"ru": "ОГП", "en": "Law (ОГП)", "uz": "Davlat va huquq asoslari"}.get(lang, "ОГП"),
             "full_mock": {
                 "ru": "Полный мок",
                 "en": "Full mock",
@@ -496,6 +499,7 @@ async def show_history_result(callback: CallbackQuery) -> None:
         "mathematics": {"ru": "Математика", "en": "Mathematics", "uz": "Matematika"}.get(lang, "Математика"),
         "english": {"ru": "Английский", "en": "English", "uz": "Ingliz tili"}.get(lang, "Английский"),
         "iq": "IQ",
+        "ogp": {"ru": "ОГП", "en": "Law (ОГП)", "uz": "Davlat va huquq asoslari"}.get(lang, "ОГП"),
     }
     subjects.update({
         item["slug"]: item["title"]
@@ -570,6 +574,7 @@ async def show_history_result(callback: CallbackQuery) -> None:
         "mathematics": {"ru": "Математика", "en": "Mathematics", "uz": "Matematika"}.get(lang, "Математика"),
         "english": {"ru": "Английский", "en": "English", "uz": "Ingliz tili"}.get(lang, "Английский"),
         "iq": "IQ",
+        "ogp": {"ru": "ОГП", "en": "Law (ОГП)", "uz": "Davlat va huquq asoslari"}.get(lang, "ОГП"),
     })
     unlock_subjects = (
         []

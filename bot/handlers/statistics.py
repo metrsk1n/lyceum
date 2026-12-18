@@ -35,18 +35,21 @@ async def _show_stats(message: Message) -> None:
                 "mathematics": "Математика",
                 "english": "Английский",
                 "iq": "IQ",
+                "ogp": "ОГП",
             },
             "uz": {
                 "recent_tests": "📋 <b>So'nggi seanslar:</b>\n",
                 "mathematics": "Matematika",
                 "english": "Ingliz tili",
                 "iq": "IQ",
+                "ogp": "Davlat va huquq asoslari",
             },
             "en": {
                 "recent_tests": "📋 <b>Recent sessions:</b>\n",
                 "mathematics": "Mathematics",
                 "english": "English",
                 "iq": "IQ",
+                "ogp": "Law (ОГП)",
             },
         }
         labels = titles.get(lang, titles["ru"])

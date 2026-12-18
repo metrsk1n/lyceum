@@ -35,6 +35,7 @@ SUBJECT_TITLES = {
     "mathematics": {"ru": "Математика", "en": "Mathematics", "uz": "Matematika"},
     "english": {"ru": "Английский", "en": "English", "uz": "Ingliz tili"},
     "iq": {"ru": "IQ", "en": "IQ", "uz": "IQ"},
+    "ogp": {"ru": "ОГП", "en": "Law (ОГП)", "uz": "Davlat va huquq asoslari"},
 }
 
 
