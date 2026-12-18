@@ -27,6 +27,7 @@ SUBJECT_COLORS = {
     "english":     "🟢",
     "russian":     "🟡",
     "iq":          "🟣",
+    "ogp":         "🟠",
 }
 
 DIFF_LABELS = {"easy": "🟢 Лёгкая", "medium": "🟡 Средняя", "hard": "🔴 Сложная"}
@@ -303,12 +304,13 @@ def subject_keyboard(subjects: list[dict]) -> InlineKeyboardMarkup:
 def test_choice_keyboard(
     lang: str = "ru",
     resume_session_id: int | None = None,
+    active_slugs: set[str] | None = None,
 ) -> InlineKeyboardMarkup:
     rows = []
     localized_labels = {
-        "ru": ("Математика", "Английский", "IQ", "Полный мок"),
-        "en": ("Mathematics", "English", "IQ", "Full mock"),
-        "uz": ("Matematika", "Ingliz tili", "IQ", "To'liq mock"),
+        "ru": ("Математика", "Английский", "IQ", "ОГП", "Полный мок"),
+        "en": ("Mathematics", "English", "IQ", "Law (ОГП)", "Full mock"),
+        "uz": ("Matematika", "Ingliz tili", "IQ", "Davlat va huquq asoslari", "To'liq mock"),
     }
     labels = localized_labels.get(lang, localized_labels["ru"])
     resume_labels = {
@@ -322,15 +324,17 @@ def test_choice_keyboard(
             callback_data=f"history:resume:{resume_session_id}",
         )])
     question_word = {"ru": "вопросов", "en": "questions", "uz": "savol"}.get(lang, "questions")
-    subject_slugs = ("mathematics", "english", "iq")
+    subject_slugs = ("mathematics", "english", "iq", "ogp")
     for slug, title in zip(subject_slugs, labels):
+        if active_slugs is not None and slug not in active_slugs:
+            continue
         color = SUBJECT_COLORS.get(slug, "⚪")
         rows.append([InlineKeyboardButton(
             text=f"{color} {title} · {TEST_QUESTIONS} {question_word} — {TEST_PRICE_STARS} ⭐",
             callback_data=f"testsize:{slug}:regular",
         )])
     rows.append([InlineKeyboardButton(
-        text=f"🎯 {labels[3]} · 60 {question_word} — {FULL_TEST_PRICE_STARS} ⭐",
+        text=f"🎯 {labels[4]} · 60 {question_word} — {FULL_TEST_PRICE_STARS} ⭐",
         callback_data="testsize:all:full",
     )])
     return InlineKeyboardMarkup(inline_keyboard=rows)
